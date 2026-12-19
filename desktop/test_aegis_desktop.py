@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aegis_desktop import EXPECTED_FORMAT, build_summary, load_snapshot, validate_snapshot
+from aegis_snapshot import EXPECTED_FORMAT, build_summary, load_snapshot, validate_snapshot
 
 
 class SnapshotTests(unittest.TestCase):
