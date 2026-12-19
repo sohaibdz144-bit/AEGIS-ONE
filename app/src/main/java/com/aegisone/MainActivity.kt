@@ -2,6 +2,7 @@ package com.aegisone
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -33,6 +34,7 @@ private val Cyan = Color(0xFF50D8E8)
 
 class MainActivity : ComponentActivity() {
     private var locationResult by mutableStateOf("لم يتم طلب الموقع بعد")
+    private var mapsLink by mutableStateOf<String?>(null)
     private var statusMessage by mutableStateOf("الحماية المحلية جاهزة")
     private val eventLines = mutableStateListOf<String>()
     private var alarmActive by mutableStateOf(false)
@@ -66,7 +68,9 @@ class MainActivity : ComponentActivity() {
                     alarmActive = alarmActive,
                     onLocate = { requestLocation() },
                     onAlarmToggle = { toggleAlarm() },
-                    onClearEvents = { clearEvents() }
+                    onClearEvents = { clearEvents() },
+                    onShareLocation = { shareLocation() },
+                    onShareEvents = { shareEvents() }
                 )
             }
         }
@@ -94,6 +98,31 @@ class MainActivity : ComponentActivity() {
         eventLines.forEach { array.put(it) }
         getSharedPreferences("aegis_local", Context.MODE_PRIVATE)
             .edit().putString("events", array.toString()).apply()
+    }
+
+    private fun shareLocation() {
+        val link = mapsLink
+        if (link.isNullOrBlank()) {
+            statusMessage = "حدد الموقع أولاً قبل مشاركته"
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "موقعي الذي طلبت مشاركته عبر AEGIS ONE: $link")
+        }
+        startActivity(Intent.createChooser(send, "مشاركة الموقع"))
+        addEvent("فتح قائمة مشاركة الموقع بطلب المستخدم")
+    }
+
+    private fun shareEvents() {
+        val text = if (eventLines.isEmpty()) "لا توجد أحداث" else eventLines.joinToString("\\n")
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "AEGIS ONE - سجل الأحداث")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, "تصدير سجل الأحداث"))
+        addEvent("تم فتح مشاركة سجل الأحداث")
     }
 
     private fun clearEvents() {
@@ -158,6 +187,7 @@ class MainActivity : ComponentActivity() {
             }
             val best: Location? = candidates.maxByOrNull { it.time }
             if (best == null) {
+                mapsLink = null
                 locationResult = "لا يوجد موقع معروف حالياً. فعّل GPS وحاول مجدداً."
                 statusMessage = "تعذر العثور على موقع محفوظ"
                 addEvent("لم يتوفر موقع معروف")
@@ -208,7 +238,7 @@ private fun Dashboard(
                 Button(onClick = onLocate, modifier = Modifier.fillMaxWidth()) {
                     Text("تحديد آخر موقع معروف")
                 }
-                Text(location, color = Color(0xFFB8C7D9))
+                Text(location, color = Color(0xFFB8C7D9))\n                OutlinedButton(onClick = onShareLocation, modifier = Modifier.fillMaxWidth()) {\n                    Text("مشاركة الموقع")\n                }
             }
         }
 
@@ -231,7 +261,7 @@ private fun Dashboard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("سجل الأحداث", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onClearEvents) { Text("مسح") }
+                    TextButton(onClick = onShareEvents) { Text("تصدير") }\n                    TextButton(onClick = onClearEvents) { Text("مسح") }
                 }
                 if (events.isEmpty()) {
                     Text("لا توجد أحداث مسجلة بعد.", color = Color.LightGray)
