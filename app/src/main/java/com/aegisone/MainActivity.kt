@@ -1,0 +1,141 @@
+package com.aegisone
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import java.text.DateFormat
+import java.util.Date
+
+private val Ink = Color(0xFF0B1020)
+private val Panel = Color(0xFF151E32)
+private val Cyan = Color(0xFF50D8E8)
+
+class MainActivity : ComponentActivity() {
+    private var locationResult by mutableStateOf("لم يتم طلب الموقع بعد")
+    private var statusMessage by mutableStateOf("الحماية المحلية جاهزة")
+
+    private val locationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            readLastKnownLocation()
+        } else {
+            statusMessage = "لم يتم منح إذن الموقع. يمكنك تفعيله من إعدادات الهاتف."
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                background = Ink, surface = Panel, primary = Cyan,
+                onBackground = Color.White, onSurface = Color.White
+            )) {
+                Dashboard(locationResult, statusMessage,
+                    onLocate = { requestLocation() },
+                    onRefresh = { statusMessage = "تم تحديث حالة التطبيق محلياً" })
+            }
+        }
+    }
+
+    private fun requestLocation() {
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (fine != PackageManager.PERMISSION_GRANTED && coarse != PackageManager.PERMISSION_GRANTED) {
+            locationPermission.launch(arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ))
+        } else readLastKnownLocation()
+    }
+
+    @Suppress("MissingPermission")
+    private fun readLastKnownLocation() {
+        try {
+            val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val candidates = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER).mapNotNull { provider ->
+                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            }
+            val best: Location? = candidates.maxByOrNull { it.time }
+            if (best == null) {
+                locationResult = "لا يوجد موقع معروف حالياً. فعّل GPS وحاول مجدداً."
+                statusMessage = "تعذر العثور على موقع محفوظ"
+            } else {
+                locationResult = "خط العرض: %.5f\nخط الطول: %.5f\nآخر تحديث: %s".format(
+                    best.latitude, best.longitude,
+                    DateFormat.getDateTimeInstance().format(Date(best.time)))
+                statusMessage = "تم جلب آخر موقع معروف بطلب منك"
+            }
+        } catch (_: SecurityException) {
+            statusMessage = "إذن الموقع غير متاح"
+        } catch (_: Exception) {
+            statusMessage = "حدث خطأ أثناء قراءة الموقع"
+        }
+    }
+}
+
+@Composable
+private fun Dashboard(location: String, status: String, onLocate: () -> Unit, onRefresh: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
+        Text("حماية هاتفك تبدأ من هنا", color = Color.LightGray)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("حالة النظام", style = MaterialTheme.typography.titleLarge)
+                Text(status, color = Cyan)
+                Text("الإصدار التجريبي 0.1.0", color = Color.LightGray)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("العثور على الهاتف", style = MaterialTheme.typography.titleLarge)
+                Text("يجلب التطبيق آخر موقع معروف بعد موافقتك ومن خلال زر واضح.")
+                Button(onClick = onLocate, modifier = Modifier.fillMaxWidth()) {
+                    Text("تحديد آخر موقع معروف")
+                }
+                Text(location, color = Color(0xFFB8C7D9))
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ميزات الحماية", style = MaterialTheme.typography.titleLarge)
+                FeatureLine("سجل حالة التطبيق محلياً")
+                FeatureLine("طلب إذن الموقع بوضوح")
+                FeatureLine("واجهة تنبيه ومتابعة قيد التطوير")
+                FeatureLine("لا تسجيل صوت أو تصوير خفي")
+            }
+        }
+        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("تحديث الحالة") }
+        Text("ملاحظة: لا يستطيع تطبيق عادي منع إطفاء الهاتف أو العمل بعد إطفائه. كما أن Android لا يسمح بالتقاط صور أو تسجيل صوت سراً أو مراقبة محاولات شاشة القفل لتطبيق عادي.",
+            color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun FeatureLine(label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("•", color = Cyan, modifier = Modifier.padding(end = 8.dp))
+        Text(label, color = Color.White)
+    }
+}
