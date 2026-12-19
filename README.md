@@ -2,7 +2,11 @@
 
 Privacy-first Android anti-theft companion prototype, built with Kotlin and Jetpack Compose.
 
-## Version 0.5.0
+## Version 0.5.1
+- Fixed biometric prompt host compatibility by using FragmentActivity.
+- Moved the initial biometric prompt until after the Compose content is installed.
+
+## Previous version 0.5.0
 - Dark security dashboard and battery indicator.
 - Optional app lock using Android BiometricPrompt: strong biometric or the device's screen credential.
 - Emergency contact number stored locally; opens the SMS app with a draft for the owner to review and send.
@@ -22,4 +26,4 @@ Open in Android Studio with JDK 17 and Android SDK 35, sync Gradle, then run the
 - A regular app cannot prevent power-off or operate after full shutdown.
 
 ## Status
-Source version **0.5.0** committed. The APK must still pass the latest CI build and be tested on a real device before it is considered release-ready.
+Source version **0.5.1** committed. The APK must still pass the latest CI build and be tested on a real device before it is considered release-ready.
