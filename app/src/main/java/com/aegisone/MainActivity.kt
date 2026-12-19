@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import java.text.DateFormat
 import java.util.Date
 
@@ -31,6 +34,9 @@ private val Cyan = Color(0xFF50D8E8)
 class MainActivity : ComponentActivity() {
     private var locationResult by mutableStateOf("لم يتم طلب الموقع بعد")
     private var statusMessage by mutableStateOf("الحماية المحلية جاهزة")
+    private val eventLines = mutableStateListOf<String>()
+    private var alarmActive by mutableStateOf(false)
+    private var toneGenerator: ToneGenerator? = null
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -40,21 +46,95 @@ class MainActivity : ComponentActivity() {
             readLastKnownLocation()
         } else {
             statusMessage = "لم يتم منح إذن الموقع. يمكنك تفعيله من إعدادات الهاتف."
+            addEvent("تم رفض إذن الموقع")
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        loadEvents()
+        addEvent("تم فتح التطبيق")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink, surface = Panel, primary = Cyan,
                 onBackground = Color.White, onSurface = Color.White
             )) {
-                Dashboard(locationResult, statusMessage,
+                Dashboard(
+                    location = locationResult,
+                    status = statusMessage,
+                    events = eventLines.toList(),
+                    alarmActive = alarmActive,
                     onLocate = { requestLocation() },
-                    onRefresh = { statusMessage = "تم تحديث حالة التطبيق محلياً" })
+                    onAlarmToggle = { toggleAlarm() },
+                    onClearEvents = { clearEvents() }
+                )
             }
         }
+    }
+
+    private fun addEvent(message: String) {
+        val stamp = DateFormat.getDateTimeInstance().format(Date())
+        val line = "$stamp — $message"
+        eventLines.add(0, line)
+        while (eventLines.size > 30) eventLines.removeAt(eventLines.lastIndex)
+        saveEvents()
+    }
+
+    private fun loadEvents() {
+        val raw = getSharedPreferences("aegis_local", Context.MODE_PRIVATE)
+            .getString("events", "[]") ?: "[]"
+        runCatching {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) eventLines.add(array.getString(i))
+        }
+    }
+
+    private fun saveEvents() {
+        val array = JSONArray()
+        eventLines.forEach { array.put(it) }
+        getSharedPreferences("aegis_local", Context.MODE_PRIVATE)
+            .edit().putString("events", array.toString()).apply()
+    }
+
+    private fun clearEvents() {
+        eventLines.clear()
+        saveEvents()
+        addEvent("تم مسح سجل الأحداث بطلب المستخدم")
+    }
+
+    private fun toggleAlarm() {
+        if (alarmActive) {
+            stopAlarm()
+        } else {
+            try {
+                toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+                alarmActive = toneGenerator?.startTone(ToneGenerator.TONE_SUP_RINGTONE) == true
+                statusMessage = if (alarmActive) "الإنذار الصوتي يعمل" else "تعذر تشغيل الإنذار"
+                addEvent(if (alarmActive) "تم تشغيل الإنذار يدوياً" else "فشل تشغيل الإنذار")
+            } catch (_: Exception) {
+                alarmActive = false
+                statusMessage = "تعذر تشغيل الإنذار على هذا الجهاز"
+            }
+        }
+    }
+
+    private fun stopAlarm() {
+        runCatching { toneGenerator?.stopTone(); toneGenerator?.release() }
+        toneGenerator = null
+        if (alarmActive) addEvent("تم إيقاف الإنذار")
+        alarmActive = false
+        statusMessage = "الإنذار متوقف"
+    }
+
+    override fun onPause() {
+        if (alarmActive) stopAlarm()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        runCatching { toneGenerator?.stopTone(); toneGenerator?.release() }
+        toneGenerator = null
+        super.onDestroy()
     }
 
     private fun requestLocation() {
@@ -80,62 +160,92 @@ class MainActivity : ComponentActivity() {
             if (best == null) {
                 locationResult = "لا يوجد موقع معروف حالياً. فعّل GPS وحاول مجدداً."
                 statusMessage = "تعذر العثور على موقع محفوظ"
+                addEvent("لم يتوفر موقع معروف")
             } else {
                 locationResult = "خط العرض: %.5f\nخط الطول: %.5f\nآخر تحديث: %s".format(
                     best.latitude, best.longitude,
                     DateFormat.getDateTimeInstance().format(Date(best.time)))
                 statusMessage = "تم جلب آخر موقع معروف بطلب منك"
+                addEvent("تم طلب آخر موقع معروف")
             }
         } catch (_: SecurityException) {
             statusMessage = "إذن الموقع غير متاح"
+            addEvent("تعذر الوصول إلى الموقع بسبب الصلاحيات")
         } catch (_: Exception) {
             statusMessage = "حدث خطأ أثناء قراءة الموقع"
+            addEvent("حدث خطأ أثناء قراءة الموقع")
         }
     }
 }
 
 @Composable
-private fun Dashboard(location: String, status: String, onLocate: () -> Unit, onRefresh: () -> Unit) {
+private fun Dashboard(
+    location: String,
+    status: String,
+    events: List<String>,
+    alarmActive: Boolean,
+    onLocate: () -> Unit,
+    onAlarmToggle: () -> Unit,
+    onClearEvents: () -> Unit
+) {
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
         Text("حماية هاتفك تبدأ من هنا", color = Color.LightGray)
+
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("حالة النظام", style = MaterialTheme.typography.titleLarge)
                 Text(status, color = Cyan)
-                Text("الإصدار التجريبي 0.1.0", color = Color.LightGray)
+                Text("الإصدار التجريبي 0.2.0", color = Color.LightGray)
             }
         }
+
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("العثور على الهاتف", style = MaterialTheme.typography.titleLarge)
-                Text("يجلب التطبيق آخر موقع معروف بعد موافقتك ومن خلال زر واضح.")
+                Text("يعرض آخر موقع معروف بعد موافقتك ومن خلال زر واضح.")
                 Button(onClick = onLocate, modifier = Modifier.fillMaxWidth()) {
                     Text("تحديد آخر موقع معروف")
                 }
                 Text(location, color = Color(0xFFB8C7D9))
             }
         }
+
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ميزات الحماية", style = MaterialTheme.typography.titleLarge)
-                FeatureLine("سجل حالة التطبيق محلياً")
-                FeatureLine("طلب إذن الموقع بوضوح")
-                FeatureLine("واجهة تنبيه ومتابعة قيد التطوير")
-                FeatureLine("لا تسجيل صوت أو تصوير خفي")
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("الإنذار الصوتي", style = MaterialTheme.typography.titleLarge)
+                Text("شغّل صوتاً واضحاً للعثور على هاتفك القريب، ويمكنك إيقافه من هنا.")
+                Button(onClick = onAlarmToggle, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (alarmActive) Color(0xFFB83245) else Cyan,
+                        contentColor = if (alarmActive) Color.White else Ink
+                    )) {
+                    Text(if (alarmActive) "إيقاف الإنذار" else "تشغيل الإنذار")
+                }
             }
         }
-        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("تحديث الحالة") }
-        Text("ملاحظة: لا يستطيع تطبيق عادي منع إطفاء الهاتف أو العمل بعد إطفائه. كما أن Android لا يسمح بالتقاط صور أو تسجيل صوت سراً أو مراقبة محاولات شاشة القفل لتطبيق عادي.",
-            color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-    }
-}
 
-@Composable
-private fun FeatureLine(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("•", color = Cyan, modifier = Modifier.padding(end = 8.dp))
-        Text(label, color = Color.White)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("سجل الأحداث", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onClearEvents) { Text("مسح") }
+                }
+                if (events.isEmpty()) {
+                    Text("لا توجد أحداث مسجلة بعد.", color = Color.LightGray)
+                } else {
+                    events.take(8).forEach { entry ->
+                        Text("• $entry", color = Color(0xFFB8C7D9), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Text("يُحفظ السجل محلياً على هذا الهاتف فقط.", color = Color.LightGray,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Text("حدود Android: لا يمكن لتطبيق عادي منع إطفاء الهاتف أو العمل بعد إطفائه بالكامل، ولا مراقبة محاولات شاشة القفل أو التصوير والتسجيل سراً.",
+            color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
     }
 }
