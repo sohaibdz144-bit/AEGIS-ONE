@@ -2,6 +2,12 @@
 
 Privacy-first Android anti-theft companion prototype, built with Kotlin and Jetpack Compose.
 
+## Version 0.6.0
+- Added an explicit Android-to-desktop JSON snapshot export using the Android document picker.
+- Added a local Python/Tkinter desktop viewer for exported snapshots.
+- The snapshot excludes emergency contact details and location coordinates; export is manual and no network connection or background sync is used.
+- Added CI syntax validation for the desktop companion.
+
 ## Version 0.5.1
 - Fixed biometric prompt host compatibility by using FragmentActivity.
 - Moved the initial biometric prompt until after the Compose content is installed.
@@ -15,7 +21,7 @@ Privacy-first Android anti-theft companion prototype, built with Kotlin and Jetp
 - Local event history with export and clear controls.
 
 ## Build
-Open in Android Studio with JDK 17 and Android SDK 35, sync Gradle, then run the app configuration. GitHub Actions builds a debug APK and uploads it as an artifact after a successful build.
+Open in Android Studio with JDK 17 and Android SDK 35, sync Gradle, then run the app configuration. GitHub Actions builds a debug APK and uploads it as an artifact after a successful build.\n\n### Desktop companion\nRun `python desktop/aegis_desktop.py` on a computer with Python 3.10+ and Tkinter available. In the Android app, choose **تصدير نسخة للوحة الكمبيوتر**, save the JSON file, then open it in the desktop viewer. This is an offline, manual transfer workflow, not live pairing or remote tracking.
 
 ## Privacy and limits
 - The app lock uses Android's system authentication prompt; it does not collect or store biometric data.
