@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executor
@@ -48,6 +49,23 @@ class MainActivity : FragmentActivity() {
     private var emergencyContact by mutableStateOf("")
     private var contactInput by mutableStateOf("")
     private var toneGenerator: ToneGenerator? = null
+    private var pendingExportJson: String = ""
+
+    private val snapshotExporter = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) {
+            statusMessage = "تم إلغاء تصدير النسخة الاحتياطية"
+            return@registerForActivityResult
+        }
+        runCatching {
+            contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(pendingExportJson.toByteArray(Charsets.UTF_8))
+            } ?: error("تعذر فتح ملف التصدير")
+            statusMessage = "تم حفظ نسخة AEGIS ONE على الجهاز"
+            addEvent("تم تصدير نسخة بيانات محلية")
+        }.onFailure { statusMessage = "فشل التصدير: ${it.message ?: "خطأ غير معروف"}" }
+    }
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -84,6 +102,7 @@ class MainActivity : FragmentActivity() {
                     onClearEvents = { clearEvents() },
                     onShareLocation = { shareLocation() },
                     onShareEvents = { shareEvents() },
+                    onExportSnapshot = { exportDesktopSnapshot() },
                     onRefreshBattery = { updateBattery() },
                     onContactChange = { contactInput = it },
                     onSaveContact = { saveEmergencyContact() },
@@ -204,6 +223,22 @@ class MainActivity : FragmentActivity() {
         addEvent("فتح قائمة مشاركة الموقع")
     }
 
+    private fun exportDesktopSnapshot() {
+        val snapshot = JSONObject().apply {
+            put("format", "aegis-one-desktop-snapshot")
+            put("schemaVersion", 1)
+            put("appVersion", "0.6.0")
+            put("exportedAt", Date().time)
+            put("battery", batteryText)
+            put("appLockEnabled", lockEnabled)
+            put("alarmActive", alarmActive)
+            put("events", JSONArray().also { array -> eventLines.forEach { array.put(it) } })
+            put("privacyNote", "لا يتضمن هذا الملف رقم الطوارئ أو إحداثيات الموقع.")
+        }
+        pendingExportJson = snapshot.toString(2)
+        snapshotExporter.launch("aegis-one-snapshot.json")
+    }
+
     private fun shareEvents() {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, "AEGIS ONE - سجل الأحداث")
@@ -284,14 +319,17 @@ private fun Dashboard(
     location: String, status: String, battery: String, events: List<String>, alarmActive: Boolean,
     lockEnabled: Boolean, contact: String,
     onLocate: () -> Unit, onAlarmToggle: () -> Unit, onClearEvents: () -> Unit,
-    onShareLocation: () -> Unit, onShareEvents: () -> Unit, onRefreshBattery: () -> Unit,
+    onShareLocation: () -> Unit, onShareEvents: () -> Unit, onExportSnapshot: () -> Unit, onRefreshBattery: () -> Unit,
     onContactChange: (String) -> Unit, onSaveContact: () -> Unit, onEmergency: () -> Unit,
     onLockChange: (Boolean) -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
-        Text("مركز حماية الهاتف • الإصدار 0.5.1", color = Color.LightGray)
+        Text("مركز حماية الهاتف • الإصدار 0.6.0", color = Color.LightGray)
+        OutlinedButton(onClick = onExportSnapshot, modifier = Modifier.fillMaxWidth()) {
+            Text("تصدير نسخة للوحة الكمبيوتر")
+        }
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
