@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import org.json.JSONArray
 import java.text.DateFormat
 import java.util.Date
@@ -36,7 +37,7 @@ private val Ink = Color(0xFF0B1020)
 private val Panel = Color(0xFF151E32)
 private val Cyan = Color(0xFF50D8E8)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var locationResult by mutableStateOf("لم يتم طلب الموقع بعد")
     private var mapsLink by mutableStateOf<String?>(null)
     private var statusMessage by mutableStateOf("الحماية المحلية جاهزة")
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
         contactInput = emergencyContact
         loadEvents()
         updateBattery()
-        if (lockEnabled) authenticate("افتح AEGIS ONE") else unlocked = true
+        if (!lockEnabled) unlocked = true
         addEvent("تم فتح التطبيق")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (lockEnabled) authenticate("افتح AEGIS ONE")
     }
 
     private fun authenticate(reason: String, onSuccess: (() -> Unit)? = null) {
@@ -290,7 +292,7 @@ private fun Dashboard(
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
-        Text("مركز حماية الهاتف • الإصدار 0.5.0", color = Color.LightGray)
+        Text("مركز حماية الهاتف • الإصدار 0.5.1", color = Color.LightGray)
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
