@@ -8,6 +8,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.BatteryManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private var locationResult by mutableStateOf("لم يتم طلب الموقع بعد")
     private var mapsLink by mutableStateOf<String?>(null)
     private var statusMessage by mutableStateOf("الحماية المحلية جاهزة")
+    private var batteryText by mutableStateOf("جارٍ قراءة البطارية")
     private val eventLines = mutableStateListOf<String>()
     private var alarmActive by mutableStateOf(false)
     private var toneGenerator: ToneGenerator? = null
@@ -47,7 +49,7 @@ class MainActivity : ComponentActivity() {
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
             readLastKnownLocation()
         } else {
-            statusMessage = "لم يتم منح إذن الموقع. يمكنك تفعيله من إعدادات الهاتف."
+            statusMessage = "لم يتم منح إذن الموقع"
             addEvent("تم رفض إذن الموقع")
         }
     }
@@ -55,6 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadEvents()
+        updateBattery()
         addEvent("تم فتح التطبيق")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
@@ -64,22 +67,30 @@ class MainActivity : ComponentActivity() {
                 Dashboard(
                     location = locationResult,
                     status = statusMessage,
+                    battery = batteryText,
                     events = eventLines.toList(),
                     alarmActive = alarmActive,
                     onLocate = { requestLocation() },
                     onAlarmToggle = { toggleAlarm() },
                     onClearEvents = { clearEvents() },
                     onShareLocation = { shareLocation() },
-                    onShareEvents = { shareEvents() }
+                    onShareEvents = { shareEvents() },
+                    onRefreshBattery = { updateBattery() }
                 )
             }
         }
     }
 
+    private fun updateBattery() {
+        val battery = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        batteryText = if (level in 0..100) "$level%" else "غير متاح"
+        addEvent("تم تحديث حالة البطارية")
+    }
+
     private fun addEvent(message: String) {
         val stamp = DateFormat.getDateTimeInstance().format(Date())
-        val line = "$stamp — $message"
-        eventLines.add(0, line)
+        eventLines.add(0, "$stamp — $message")
         while (eventLines.size > 30) eventLines.removeAt(eventLines.lastIndex)
         saveEvents()
     }
@@ -108,14 +119,14 @@ class MainActivity : ComponentActivity() {
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "موقعي الذي طلبت مشاركته عبر AEGIS ONE: $link")
+            putExtra(Intent.EXTRA_TEXT, "موقعي الذي اخترت مشاركته عبر AEGIS ONE: $link")
         }
         startActivity(Intent.createChooser(send, "مشاركة الموقع"))
         addEvent("فتح قائمة مشاركة الموقع بطلب المستخدم")
     }
 
     private fun shareEvents() {
-        val text = if (eventLines.isEmpty()) "لا توجد أحداث" else eventLines.joinToString("\\n")
+        val text = if (eventLines.isEmpty()) "لا توجد أحداث" else eventLines.joinToString("\n")
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "AEGIS ONE - سجل الأحداث")
@@ -134,16 +145,16 @@ class MainActivity : ComponentActivity() {
     private fun toggleAlarm() {
         if (alarmActive) {
             stopAlarm()
-        } else {
-            try {
-                toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 90)
-                alarmActive = toneGenerator?.startTone(ToneGenerator.TONE_SUP_RINGTONE) == true
-                statusMessage = if (alarmActive) "الإنذار الصوتي يعمل" else "تعذر تشغيل الإنذار"
-                addEvent(if (alarmActive) "تم تشغيل الإنذار يدوياً" else "فشل تشغيل الإنذار")
-            } catch (_: Exception) {
-                alarmActive = false
-                statusMessage = "تعذر تشغيل الإنذار على هذا الجهاز"
-            }
+            return
+        }
+        try {
+            toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+            alarmActive = toneGenerator?.startTone(ToneGenerator.TONE_SUP_RINGTONE) == true
+            statusMessage = if (alarmActive) "الإنذار الصوتي يعمل" else "تعذر تشغيل الإنذار"
+            addEvent(if (alarmActive) "تم تشغيل الإنذار يدوياً" else "فشل تشغيل الإنذار")
+        } catch (_: Exception) {
+            alarmActive = false
+            statusMessage = "تعذر تشغيل الإنذار على هذا الجهاز"
         }
     }
 
@@ -181,8 +192,11 @@ class MainActivity : ComponentActivity() {
     private fun readLastKnownLocation() {
         try {
             val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            val candidates = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER).mapNotNull { provider ->
+            val candidates = listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            ).mapNotNull { provider ->
                 runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
             }
             val best: Location? = candidates.maxByOrNull { it.time }
@@ -192,9 +206,11 @@ class MainActivity : ComponentActivity() {
                 statusMessage = "تعذر العثور على موقع محفوظ"
                 addEvent("لم يتوفر موقع معروف")
             } else {
+                mapsLink = "https://maps.google.com/?q=${best.latitude},${best.longitude}"
                 locationResult = "خط العرض: %.5f\nخط الطول: %.5f\nآخر تحديث: %s".format(
                     best.latitude, best.longitude,
-                    DateFormat.getDateTimeInstance().format(Date(best.time)))
+                    DateFormat.getDateTimeInstance().format(Date(best.time))
+                )
                 statusMessage = "تم جلب آخر موقع معروف بطلب منك"
                 addEvent("تم طلب آخر موقع معروف")
             }
@@ -212,47 +228,59 @@ class MainActivity : ComponentActivity() {
 private fun Dashboard(
     location: String,
     status: String,
+    battery: String,
     events: List<String>,
     alarmActive: Boolean,
     onLocate: () -> Unit,
     onAlarmToggle: () -> Unit,
-    onClearEvents: () -> Unit
+    onClearEvents: () -> Unit,
+    onShareLocation: () -> Unit,
+    onShareEvents: () -> Unit,
+    onRefreshBattery: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(
+        Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
-        Text("حماية هاتفك تبدأ من هنا", color = Color.LightGray)
+        Text("مركز حماية الهاتف", color = Color.LightGray)
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("حالة النظام", style = MaterialTheme.typography.titleLarge)
                 Text(status, color = Cyan)
-                Text("الإصدار التجريبي 0.2.0", color = Color.LightGray)
+                Text("البطارية: $battery", color = Color(0xFFB8C7D9))
+                Text("الإصدار 0.4.0", color = Color.LightGray)
+                OutlinedButton(onClick = onRefreshBattery) { Text("تحديث البطارية") }
             }
         }
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("العثور على الهاتف", style = MaterialTheme.typography.titleLarge)
-                Text("يعرض آخر موقع معروف بعد موافقتك ومن خلال زر واضح.")
+                Text("يعرض آخر موقع خزّنه Android بعد موافقتك. قد لا يكون الموقع آنياً.")
                 Button(onClick = onLocate, modifier = Modifier.fillMaxWidth()) {
                     Text("تحديد آخر موقع معروف")
                 }
-                Text(location, color = Color(0xFFB8C7D9))\n                OutlinedButton(onClick = onShareLocation, modifier = Modifier.fillMaxWidth()) {\n                    Text("مشاركة الموقع")\n                }
+                Text(location, color = Color(0xFFB8C7D9))
+                OutlinedButton(onClick = onShareLocation, modifier = Modifier.fillMaxWidth()) {
+                    Text("مشاركة الموقع")
+                }
             }
         }
 
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("الإنذار الصوتي", style = MaterialTheme.typography.titleLarge)
-                Text("شغّل صوتاً واضحاً للعثور على هاتفك القريب، ويمكنك إيقافه من هنا.")
-                Button(onClick = onAlarmToggle, modifier = Modifier.fillMaxWidth(),
+                Text("صوت واضح للعثور على هاتفك القريب. يتوقف عند مغادرة التطبيق.")
+                Button(
+                    onClick = onAlarmToggle,
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (alarmActive) Color(0xFFB83245) else Cyan,
                         contentColor = if (alarmActive) Color.White else Ink
-                    )) {
-                    Text(if (alarmActive) "إيقاف الإنذار" else "تشغيل الإنذار")
-                }
+                    )
+                ) { Text(if (alarmActive) "إيقاف الإنذار" else "تشغيل الإنذار") }
             }
         }
 
@@ -261,7 +289,8 @@ private fun Dashboard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("سجل الأحداث", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onShareEvents) { Text("تصدير") }\n                    TextButton(onClick = onClearEvents) { Text("مسح") }
+                    TextButton(onClick = onShareEvents) { Text("تصدير") }
+                    TextButton(onClick = onClearEvents) { Text("مسح") }
                 }
                 if (events.isEmpty()) {
                     Text("لا توجد أحداث مسجلة بعد.", color = Color.LightGray)
@@ -275,7 +304,10 @@ private fun Dashboard(
             }
         }
 
-        Text("حدود Android: لا يمكن لتطبيق عادي منع إطفاء الهاتف أو العمل بعد إطفائه بالكامل، ولا مراقبة محاولات شاشة القفل أو التصوير والتسجيل سراً.",
-            color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "الخصوصية: لا يرسل التطبيق موقعك تلقائياً ولا يسجل صوتاً أو يصور خفية. لا يستطيع تطبيق عادي منع إطفاء الهاتف أو العمل بعد إطفائه بالكامل.",
+            color = Color.LightGray,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
