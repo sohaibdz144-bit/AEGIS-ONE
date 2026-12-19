@@ -227,7 +227,7 @@ class MainActivity : FragmentActivity() {
         val snapshot = JSONObject().apply {
             put("format", "aegis-one-desktop-snapshot")
             put("schemaVersion", 1)
-            put("appVersion", "0.6.0")
+            put("appVersion", "0.7.0")
             put("exportedAt", Date().time)
             put("battery", batteryText)
             put("appLockEnabled", lockEnabled)
@@ -326,7 +326,7 @@ private fun Dashboard(
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("AEGIS ONE", style = MaterialTheme.typography.headlineLarge, color = Cyan)
-        Text("مركز حماية الهاتف • الإصدار 0.6.0", color = Color.LightGray)
+        Text("مركز حماية الهاتف • الإصدار 0.7.0", color = Color.LightGray)
         OutlinedButton(onClick = onExportSnapshot, modifier = Modifier.fillMaxWidth()) {
             Text("تصدير نسخة للوحة الكمبيوتر")
         }
