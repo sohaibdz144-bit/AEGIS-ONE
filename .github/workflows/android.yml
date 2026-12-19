@@ -22,7 +22,7 @@ jobs:
           gradle-version: "8.9"
       - name: Validate desktop companion
         run: |
-          python -m py_compile desktop/aegis_desktop.py
+          python -m py_compile desktop/aegis_snapshot.py desktop/aegis_desktop.py desktop/test_aegis_desktop.py
           cd desktop && python -m unittest -v
       - name: Build debug APK
         run: gradle assembleDebug
